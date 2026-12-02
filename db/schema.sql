@@ -63,3 +63,28 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     started_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     finished_at     TIMESTAMPTZ
 );
+
+
+CREATE OR REPLACE VIEW v_station_water_summary AS
+SELECT
+    station_id,
+    MAX(station_name) AS station_name,
+    COUNT(*)::bigint AS total_valid_samples,
+    COUNT(*) FILTER (WHERE alert_level = 'WARNING')::bigint AS warning_count,
+    COUNT(*) FILTER (WHERE alert_level = 'CRITICAL')::bigint AS critical_count,
+    ROUND(AVG(result_value) FILTER (WHERE determinand = 'BOD ATU')::numeric, 3)::double precision AS avg_bod_atu,
+    MAX(result_value) FILTER (WHERE determinand = 'BOD ATU') AS max_bod_atu,
+    ROUND(AVG(result_value) FILTER (WHERE determinand = 'Ammonia(N)')::numeric, 3)::double precision AS avg_ammonia_n,
+    MAX(result_value) FILTER (WHERE determinand = 'Ammonia(N)') AS max_ammonia_n,
+    ROUND(AVG(result_value) FILTER (WHERE determinand = 'Sld Sus@105C')::numeric, 3)::double precision AS avg_suspended_solids,
+    MAX(result_value) FILTER (WHERE determinand = 'Sld Sus@105C') AS max_suspended_solids,
+    ROUND(AVG(result_value) FILTER (WHERE determinand = 'COD as O2')::numeric, 3)::double precision AS avg_cod,
+    MAX(result_value) FILTER (WHERE determinand = 'COD as O2') AS max_cod,
+    ROUND(AVG(result_value) FILTER (WHERE determinand = 'Phosphorus-P')::numeric, 3)::double precision AS avg_phosphorus_p,
+    MAX(result_value) FILTER (WHERE determinand = 'Phosphorus-P') AS max_phosphorus_p,
+    ROUND(AVG(result_value) FILTER (WHERE determinand = 'pH')::numeric, 3)::double precision AS avg_ph,
+    ROUND(AVG(result_value) FILTER (WHERE determinand = 'Temp Water')::numeric, 3)::double precision AS avg_temp_water,
+    MAX(event_time) AS latest_event_time,
+    MAX(ingested_at) AS latest_ingested_at
+FROM water_measurements
+GROUP BY station_id;

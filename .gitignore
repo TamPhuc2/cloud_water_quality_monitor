@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+k8s/secret.yaml
 *.pem
 *.key
 *.ppk
@@ -13,6 +14,12 @@ id_rsa*
 id_ed25519*
 *secret*
 *credentials*
+certs/
+
+# Local-only AI memory, knowledge notes & draft copies
+memory.md
+PROJECT_KNOWLEDGE.md
+* copy.md
 
 # Terraform state & sensitive vars (future BTL)
 .terraform/

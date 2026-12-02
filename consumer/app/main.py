@@ -138,9 +138,7 @@ def main() -> int:
                 rejected_records.append(rejected)
 
         t0 = time.monotonic()
-        inserted_valid, deduped_valid, inserted_rejected = db_writer.write_batch(
-            valid_records, rejected_records
-        )
+        stats = db_writer.write_batch_with_stats(valid_records, rejected_records)
         db_ms = round((time.monotonic() - t0) * 1000.0, 2)
 
         sample_run_id = (
@@ -159,13 +157,15 @@ def main() -> int:
             else (rejected_records[-1].event_id if rejected_records else "unknown")
         )
 
-        if deduped_valid > 0:
+        if stats.deduped_valid > 0 or stats.deduped_rejected > 0:
             log_json(
                 "WARNING",
                 "DEDUP_REPLAY",
                 run_id=sample_run_id,
-                deduped_count=deduped_valid,
-                inserted_count=inserted_valid,
+                deduped_valid=stats.deduped_valid,
+                deduped_rejected=stats.deduped_rejected,
+                inserted_valid=stats.inserted_valid,
+                inserted_rejected=stats.inserted_rejected,
                 first_event_id=first_event_id,
                 last_event_id=last_event_id,
             )
@@ -182,7 +182,8 @@ def main() -> int:
                 first_event_id=first_event_id,
                 last_event_id=last_event_id,
                 batch_events=len(buffer),
-                inserted_valid=inserted_valid,
+                inserted_valid=stats.inserted_valid,
+                inserted_rejected=stats.inserted_rejected,
                 offset_committed=False,
             )
             sys.stdout.flush()
@@ -195,9 +196,10 @@ def main() -> int:
             "BATCH_COMMITTED",
             run_id=sample_run_id,
             batch_events=len(buffer),
-            inserted_valid=inserted_valid,
-            deduped_valid=deduped_valid,
-            inserted_rejected=inserted_rejected,
+            inserted_valid=stats.inserted_valid,
+            deduped_valid=stats.deduped_valid,
+            inserted_rejected=stats.inserted_rejected,
+            deduped_rejected=stats.deduped_rejected,
             db_latency_ms=db_ms,
         )
 

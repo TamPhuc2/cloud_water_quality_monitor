@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wqm-grafana
+  namespace: wqm
+  labels:
+    app: wqm-grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wqm-grafana
+  template:
+    metadata:
+      labels:
+        app: wqm-grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.3.0
+          ports:
+            - containerPort: 3000
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wqm-secrets
+                  key: GRAFANA_ADMIN_USER
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wqm-secrets
+                  key: GRAFANA_ADMIN_PASSWORD
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            - name: GF_PATHS_PROVISIONING
+              value: /etc/grafana/provisioning
+            - name: NEON_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: wqm-secrets
+                  key: NEON_HOST
+            - name: NEON_DB
+              valueFrom:
+                secretKeyRef:
+                  name: wqm-secrets
+                  key: NEON_DB
+            - name: NEON_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wqm-secrets
+                  key: NEON_USER
+            - name: NEON_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wqm-secrets
+                  key: NEON_PASSWORD
+            - name: PG_SSLMODE
+              valueFrom:
+                secretKeyRef:
+                  name: wqm-secrets
+                  key: PG_SSLMODE
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: provisioning-datasource
+              mountPath: /etc/grafana/provisioning/datasources/neon-postgres.yaml
+              subPath: neon-postgres.yaml
+            - name: provisioning-dashboards-cfg
+              mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+              subPath: dashboards.yaml
+            - name: provisioning-dashboards-json
+              mountPath: /etc/grafana/provisioning/dashboards/json
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "384Mi"
+      volumes:
+        - name: provisioning-datasource
+          configMap:
+            name: wqm-grafana-provisioning
+        - name: provisioning-dashboards-cfg
+          configMap:
+            name: wqm-grafana-provisioning
+        - name: provisioning-dashboards-json
+          configMap:
+            name: wqm-grafana-dashboard-json

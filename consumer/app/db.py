@@ -4,12 +4,46 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 from .validator import RejectedMeasurement, ValidMeasurement
+
+
+@dataclass(frozen=True)
+class BatchWriteStats:
+    """Result counts returned by an atomic batch write."""
+
+    inserted_valid: int
+    deduped_valid: int
+    inserted_rejected: int
+    deduped_rejected: int
+
+
+PIPELINE_RUN_UPSERT_SQL = """
+INSERT INTO pipeline_runs (
+    run_id,
+    description,
+    consumer_mode,
+    batch_size,
+    target_rate_eps,
+    planned_events,
+    started_at,
+    finished_at
+)
+VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s, clock_timestamp()), %s)
+ON CONFLICT (run_id) DO UPDATE SET
+    description     = COALESCE(EXCLUDED.description, pipeline_runs.description),
+    consumer_mode   = COALESCE(EXCLUDED.consumer_mode, pipeline_runs.consumer_mode),
+    batch_size      = COALESCE(EXCLUDED.batch_size, pipeline_runs.batch_size),
+    target_rate_eps = COALESCE(EXCLUDED.target_rate_eps, pipeline_runs.target_rate_eps),
+    planned_events  = COALESCE(EXCLUDED.planned_events, pipeline_runs.planned_events),
+    finished_at     = COALESCE(EXCLUDED.finished_at, pipeline_runs.finished_at)
+"""
 
 
 VALID_BATCH_INSERT_SQL = """
@@ -155,10 +189,19 @@ class DatabaseWriter:
     ) -> tuple[int, int, int]:
         """Write valid & rejected records in one atomic transaction.
 
-        Returns (inserted_valid, deduped_valid, inserted_rejected).
+        Returns (inserted_valid, deduped_valid, inserted_rejected) for backward compatibility.
         """
+        stats = self.write_batch_with_stats(valid_records, rejected_records)
+        return (stats.inserted_valid, stats.deduped_valid, stats.inserted_rejected)
+
+    def write_batch_with_stats(
+        self,
+        valid_records: Sequence[ValidMeasurement],
+        rejected_records: Sequence[RejectedMeasurement],
+    ) -> BatchWriteStats:
+        """Write valid & rejected records in one atomic transaction and return full dedup stats."""
         if not valid_records and not rejected_records:
-            return (0, 0, 0)
+            return BatchWriteStats(0, 0, 0, 0)
 
         last_err: Exception | None = None
         for attempt in range(self._max_retries):
@@ -181,7 +224,13 @@ class DatabaseWriter:
 
                 conn.commit()
                 deduped_valid = len(valid_records) - inserted_valid
-                return (inserted_valid, deduped_valid, inserted_rejected)
+                deduped_rejected = len(rejected_records) - inserted_rejected
+                return BatchWriteStats(
+                    inserted_valid=inserted_valid,
+                    deduped_valid=deduped_valid,
+                    inserted_rejected=inserted_rejected,
+                    deduped_rejected=deduped_rejected,
+                )
 
             except psycopg.OperationalError as exc:
                 last_err = exc
@@ -198,3 +247,36 @@ class DatabaseWriter:
 
         assert last_err is not None
         raise last_err
+
+
+def upsert_pipeline_run(
+    database_url: str,
+    *,
+    run_id: str,
+    description: str | None = None,
+    consumer_mode: str | None = None,
+    batch_size: int | None = None,
+    target_rate_eps: float | None = None,
+    planned_events: int | None = None,
+    started_at: datetime | None = None,
+    finished_at: datetime | None = None,
+    connect_fn: Callable[[str], Any] | None = None,
+) -> None:
+    """Idempotently record or update a run's metadata in pipeline_runs."""
+    connector = connect_fn or _default_connect
+    with connector(database_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                PIPELINE_RUN_UPSERT_SQL,
+                (
+                    run_id,
+                    description,
+                    consumer_mode,
+                    batch_size,
+                    target_rate_eps,
+                    planned_events,
+                    started_at,
+                    finished_at,
+                ),
+            )
+        conn.commit()

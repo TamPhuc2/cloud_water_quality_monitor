@@ -25,6 +25,7 @@ def compute_run_metrics(
     producer_report: dict[str, Any] | None = None,
     kafka_lag: int | None = None,
     expected_valid: int | None = None,
+    sqs_queue_depth: int | None = None,
 ) -> dict[str, Any]:
     """Assemble standardized benchmark metrics dictionary from raw components."""
     valid_rows = int(db_stats.get("valid_rows", 0) or 0)
@@ -56,6 +57,7 @@ def compute_run_metrics(
         "alerts": db_stats.get("alerts", {}),
         "first_event_id": db_stats.get("first_event_id"),
         "kafka_lag": kafka_lag,
+        "sqs_queue_depth": sqs_queue_depth,
         "producer": producer_report,
     }
     return result
@@ -153,6 +155,71 @@ def query_kafka_lag(bootstrap: str, topic: str, group_id: str) -> int | None:
         return None
 
 
+def query_sqs_depth(queue_url: str, region_name: str = "ap-southeast-1") -> int | None:
+    """Query ApproximateNumberOfMessages + NotVisible for an SQS queue."""
+    try:
+        import boto3
+
+        sqs = boto3.client("sqs", region_name=region_name)
+        resp = sqs.get_queue_attributes(
+            QueueUrl=queue_url,
+            AttributeNames=["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"],
+        )
+        attrs = resp.get("Attributes", {})
+        visible = int(attrs.get("ApproximateNumberOfMessages", 0))
+        in_flight = int(attrs.get("ApproximateNumberOfMessagesNotVisible", 0))
+        return visible + in_flight
+    except Exception as exc:
+        print(f"WARNING: Could not query SQS depth ({exc})", file=sys.stderr)
+        return None
+
+
+def record_pipeline_run(
+    database_url: str,
+    *,
+    run_id: str,
+    phase: str | None,
+    producer_report: dict[str, Any] | None,
+) -> None:
+    """Upsert benchmark run metadata into pipeline_runs."""
+    sql = """
+    INSERT INTO pipeline_runs (
+        run_id, description, consumer_mode, batch_size, target_rate_eps, planned_events, started_at, finished_at
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s, clock_timestamp()), COALESCE(%s, clock_timestamp()))
+    ON CONFLICT (run_id) DO UPDATE SET
+        description     = COALESCE(EXCLUDED.description, pipeline_runs.description),
+        consumer_mode   = COALESCE(EXCLUDED.consumer_mode, pipeline_runs.consumer_mode),
+        batch_size      = COALESCE(EXCLUDED.batch_size, pipeline_runs.batch_size),
+        target_rate_eps = COALESCE(EXCLUDED.target_rate_eps, pipeline_runs.target_rate_eps),
+        planned_events  = COALESCE(EXCLUDED.planned_events, pipeline_runs.planned_events),
+        finished_at     = COALESCE(EXCLUDED.finished_at, pipeline_runs.finished_at)
+    """
+    target_rate = producer_report.get("target_rate_eps") if producer_report else None
+    planned = producer_report.get("sent_events") if producer_report else None
+    started_at = producer_report.get("started_at") if producer_report else None
+    finished_at = producer_report.get("finished_at") if producer_report else None
+    try:
+        with psycopg.connect(database_url, prepare_threshold=None, connect_timeout=10) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql,
+                    (
+                        run_id,
+                        phase or "benchmark-run",
+                        os.getenv("CONSUMER_MODE", "batch"),
+                        int(os.getenv("CONSUMER_BATCH_SIZE", "100")),
+                        target_rate,
+                        planned,
+                        started_at,
+                        finished_at,
+                    ),
+                )
+            conn.commit()
+    except Exception as exc:
+        print(f"WARNING: Could not record pipeline_runs ({exc})", file=sys.stderr)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate a Cloud benchmark run.")
     parser.add_argument("--run-id", required=True, help="Run ID to inspect.")
@@ -163,6 +230,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bootstrap", default=None, help="Kafka bootstrap servers to query consumer lag.")
     parser.add_argument("--topic", default=os.getenv("KAFKA_TOPIC", "water-quality-events"))
     parser.add_argument("--group", default=os.getenv("KAFKA_CONSUMER_GROUP", "water-quality-consumer"))
+    parser.add_argument("--sqs-queue-url", default=None, help="SQS Queue URL to query remaining queue depth.")
+    parser.add_argument("--aws-region", default=os.getenv("AWS_REGION", "ap-southeast-1"))
+    parser.add_argument("--no-record-run", action="store_true", default=False, help="Skip writing to pipeline_runs.")
     parser.add_argument("--database-url", default=None, help="Override DATABASE_URL.")
     parser.add_argument("--output-json", default=None, help="Output path for metrics JSON.")
     return parser.parse_args()
@@ -208,6 +278,18 @@ def main() -> int:
     if args.bootstrap:
         kafka_lag = query_kafka_lag(args.bootstrap, args.topic, args.group)
 
+    sqs_depth = None
+    if args.sqs_queue_url:
+        sqs_depth = query_sqs_depth(args.sqs_queue_url, args.aws_region)
+
+    if not args.no_record_run:
+        record_pipeline_run(
+            database_url,
+            run_id=args.run_id,
+            phase=args.phase,
+            producer_report=producer_report,
+        )
+
     metrics = compute_run_metrics(
         run_id=args.run_id,
         phase=args.phase,
@@ -215,6 +297,7 @@ def main() -> int:
         producer_report=producer_report,
         kafka_lag=kafka_lag,
         expected_valid=expected_valid,
+        sqs_queue_depth=sqs_depth,
     )
 
     out_path = Path(

@@ -17,6 +17,10 @@ EXPECTED_TABLES = (
     "pipeline_runs",
 )
 
+EXPECTED_VIEWS = (
+    "v_station_water_summary",
+)
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Initialize Water Quality PostgreSQL schema.")
@@ -64,12 +68,27 @@ def main() -> int:
                 (list(EXPECTED_TABLES),),
             )
             found = [row[0] for row in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT viewname
+                FROM pg_views
+                WHERE schemaname = 'public' AND viewname = ANY(%s)
+                ORDER BY viewname
+                """,
+                (list(EXPECTED_VIEWS),),
+            )
+            found_views = [row[0] for row in cur.fetchall()]
         conn.commit()
 
     missing = sorted(set(EXPECTED_TABLES) - set(found))
+    missing_views = sorted(set(EXPECTED_VIEWS) - set(found_views))
     print(f"Verified tables ({len(found)}/{len(EXPECTED_TABLES)}): {', '.join(found)}")
-    if missing:
-        print(f"ERROR: Missing expected tables: {', '.join(missing)}", file=sys.stderr)
+    print(f"Verified views ({len(found_views)}/{len(EXPECTED_VIEWS)}): {', '.join(found_views)}")
+    if missing or missing_views:
+        if missing:
+            print(f"ERROR: Missing expected tables: {', '.join(missing)}", file=sys.stderr)
+        if missing_views:
+            print(f"ERROR: Missing expected views: {', '.join(missing_views)}", file=sys.stderr)
         return 1
 
     print("Database initialization completed successfully.")

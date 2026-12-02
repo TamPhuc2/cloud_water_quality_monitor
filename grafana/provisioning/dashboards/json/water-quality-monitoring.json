@@ -58,7 +58,9 @@
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -117,7 +119,9 @@
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -184,7 +188,9 @@
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -251,7 +257,9 @@
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -636,12 +644,84 @@
       ],
       "title": "Latest Ingested Water-Quality Events",
       "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "neon-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 14,
+        "x": 0,
+        "y": 25
+      },
+      "id": 11,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "critical_count"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  station_id,\n  station_name,\n  total_valid_samples,\n  warning_count,\n  critical_count,\n  avg_bod_atu,\n  max_bod_atu,\n  avg_ammonia_n,\n  avg_ph,\n  latest_ingested_at\nFROM v_station_water_summary\nORDER BY critical_count DESC, warning_count DESC, total_valid_samples DESC\nLIMIT 50;",
+          "refId": "A"
+        }
+      ],
+      "title": "Station Water Quality Summary (SQL View)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "neon-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 25
+      },
+      "id": 12,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "started_at"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  run_id,\n  consumer_mode,\n  batch_size,\n  target_rate_eps,\n  planned_events,\n  started_at,\n  finished_at\nFROM pipeline_runs\nORDER BY started_at DESC\nLIMIT 20;",
+          "refId": "A"
+        }
+      ],
+      "title": "Pipeline Run History (pipeline_runs)",
+      "type": "table"
     }
   ],
   "refresh": "5s",
   "schemaVersion": 39,
   "style": "dark",
-  "tags": ["cloud-computing", "water-quality", "n12-l01"],
+  "tags": [
+    "cloud-computing",
+    "water-quality",
+    "n12-l01"
+  ],
   "templating": {
     "list": [
       {
