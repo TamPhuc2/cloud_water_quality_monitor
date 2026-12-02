@@ -90,7 +90,7 @@ def main() -> int:
 
     database_url = os.getenv("DATABASE_URL", "")
     queue_url = os.getenv("SQS_QUEUE_URL", "")
-    aws_region = os.getenv("AWS_REGION", "ap-southeast-1")
+    aws_region = os.getenv("AWS_REGION", "ap-southeast-2")
 
     if not database_url:
         log_json("ERROR", "CONFIG_ERROR", message="DATABASE_URL is required")

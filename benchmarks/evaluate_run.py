@@ -231,7 +231,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--topic", default=os.getenv("KAFKA_TOPIC", "water-quality-events"))
     parser.add_argument("--group", default=os.getenv("KAFKA_CONSUMER_GROUP", "water-quality-consumer"))
     parser.add_argument("--sqs-queue-url", default=None, help="SQS Queue URL to query remaining queue depth.")
-    parser.add_argument("--aws-region", default=os.getenv("AWS_REGION", "ap-southeast-1"))
+    parser.add_argument("--aws-region", default=os.getenv("AWS_REGION", "ap-southeast-2"))
     parser.add_argument("--no-record-run", action="store_true", default=False, help="Skip writing to pipeline_runs.")
     parser.add_argument("--database-url", default=None, help="Override DATABASE_URL.")
     parser.add_argument("--output-json", default=None, help="Output path for metrics JSON.")
